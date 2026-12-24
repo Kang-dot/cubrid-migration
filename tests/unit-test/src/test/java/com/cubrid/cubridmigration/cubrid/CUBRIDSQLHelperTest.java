@@ -342,14 +342,51 @@ class CUBRIDSQLHelperTest {
                     .contains("[c1] numeric(10,0) DEFAULT 42");
         }
 
-        @Test
-        @DisplayName("a numeric default marked as an expression is emitted as it stands")
-        void expressionDefault_isEmittedVerbatim() {
-            Column column = numericColumn("EXTRACT(YEAR FROM SYSTIMESTAMP)");
+        @ParameterizedTest(name = "[{index}] {0}")
+        @DisplayName("an expression default without an EXTRACT call is emitted as it stands")
+        @ValueSource(
+                strings = {
+                    "TO_CHAR(SYSTIMESTAMP,'YYYY')",
+                    // A function whose name only ends in "extract".
+                    "my_extract(1)",
+                })
+        void expressionWithoutExtract_isEmittedVerbatim(String defaultValue) {
+            Column column = numericColumn(defaultValue);
             column.setDefaultIsExpression(true);
 
             assertThat(HELPER.getTableDDL(tableOf(column), false))
-                    .contains("[c1] numeric(10,0) DEFAULT EXTRACT(YEAR FROM SYSTIMESTAMP)");
+                    .contains("[c1] numeric(10,0) DEFAULT " + defaultValue);
+        }
+
+        @ParameterizedTest(name = "[{index}] {0} -> no DEFAULT clause")
+        @DisplayName("an expression default that calls EXTRACT is left out of the DDL")
+        @ValueSource(
+                strings = {
+                    "EXTRACT(YEAR FROM SYSTIMESTAMP)",
+                    // Lower case and a space before the parenthesis.
+                    "extract (second from systimestamp)",
+                    // EXTRACT nested in another call or in an operation.
+                    "TO_CHAR(EXTRACT(YEAR FROM SYSTIMESTAMP))",
+                    "(extract(year from now()) + 1)",
+                })
+        void extractExpression_dropsTheDefaultClause(String defaultValue) {
+            Column column = numericColumn(defaultValue);
+            column.setDefaultIsExpression(true);
+
+            assertThat(HELPER.getTableDDL(tableOf(column), false))
+                    .contains("[c1] numeric(10,0)")
+                    .doesNotContain("DEFAULT");
+        }
+
+        @Test
+        @DisplayName("a literal default that only spells EXTRACT is kept")
+        void literalMentioningExtract_keepsTheDefaultClause() {
+            Column column = createColumn("c1", "varchar", 20, 0);
+            column.setShownDataType("varchar(20)");
+            column.setDefaultValue("extract(x)");
+
+            assertThat(HELPER.getTableDDL(tableOf(column), false))
+                    .contains("[c1] varchar(20) DEFAULT 'extract(x)'");
         }
 
         @Test

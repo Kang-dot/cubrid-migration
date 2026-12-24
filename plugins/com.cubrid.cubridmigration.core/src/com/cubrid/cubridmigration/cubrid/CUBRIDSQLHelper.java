@@ -86,6 +86,10 @@ public class CUBRIDSQLHelper extends SQLHelper {
     private static final String END_LINE_CHAR = ";";
     public static final String SQL_NULL = "null";
 
+    // CUBRID rejects EXTRACT in a DEFAULT clause. Remove this once the engine supports it.
+    private static final Pattern EXTRACT_CALL =
+            Pattern.compile("\\bextract\\s*\\(", Pattern.CASE_INSENSITIVE);
+
     private static final CUBRIDSQLHelper HELPER = new CUBRIDSQLHelper();
 
     /**
@@ -147,7 +151,15 @@ public class CUBRIDSQLHelper extends SQLHelper {
                                 .getFormatResult();
             }
             if (defaultv != null) {
-                bf.append(" DEFAULT ").append(defaultv);
+                if (column.isDefaultIsExpression() && EXTRACT_CALL.matcher(defaultv).find()) {
+                    LOG.warn(
+                            "DEFAULT is omitted, CUBRID does not support EXTRACT in it:"
+                                    + " column={}, default={}",
+                            column.getName(),
+                            defaultv);
+                } else {
+                    bf.append(" DEFAULT ").append(defaultv);
+                }
             }
         }
         // add for bug484
